@@ -2,6 +2,6 @@
 2. [![swing](https://kanyaga.com/henry/swing.png)](https://kanyaga.com/henry/swing.html)
 3. [![blurry](https://kanyaga.com/viz/blurry.png)](https://kanyaga.com/viz/blurry.html)
 4. [![boids](https://kanyaga.com/boids/boids.jpg)](https://kanyaga.com/boids/3D2.html)
-5. [![buns](https://kanyaga.com/buns/buns.jpg)](https://kanyaga.com/buns/bunwalk2.html)
+5. [![buns](https://kanyaga.com/buns/buns2.jpg)](https://kanyaga.com/buns/bunwalk2.html)
 6. [![flatland](https://kanyaga.com/flatland/flatland.jpg)](https://kanyaga.com/flatland/mama.html)
 7. [![fluid](https://kanyaga.com/fluid/fluid.jpg)](https://kanyaga.com/fluid/)
