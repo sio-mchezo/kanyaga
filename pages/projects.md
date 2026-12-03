@@ -6,3 +6,4 @@
 6. [![flatland](https://kanyaga.com/flatland/flatland.jpg)](https://kanyaga.com/flatland/mama.html)
 7. [![fluid](https://kanyaga.com/fluid/fluid.jpg)](https://kanyaga.com/fluid/)
 8. [![game](https://kanyaga.com/game/game.jpg)](https://kanyaga.com/game/)
+9. [![house](https://kanyaga.com/house2/house.jpg)](https://kanyaga.com/house2/)
