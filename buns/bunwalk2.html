@@ -6,8 +6,7 @@
   	<title>bunwalk</title>
 	<style>
 body { margin: 0; color: #eee;
-/*background-color: #333; */
-background:#333;
+background: #333 url(https://kanyaga.com/buns/buns.jpg) 0 0 no-repeat;
 font-family: monospace;
 font-size: 2em;
 user-select:none;}
@@ -348,13 +347,11 @@ vz = (10+(Math.cos(t/5)*40))/200;
 // 		idle();
 	newv += (vv - newv) * 0.1;
 	newz += (v2v - newz) * 0.1;
-	document.body.style.background = 'red';
 	}
 
 	if (walkstate == true) {
 	newv += (vx - newv) * 0.1;
 	newz += (vz - newz) * 0.1;
-	document.body.style.background = 'maroon';
 }
 
 	// document.getElementById('xvar').innerHTML = newv;
