@@ -1,57 +1,295 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-<title>KANYAGA</title>
-<meta name="description" content="uni 05_64 WebFont" />
-<meta name="keywords" content="uni 05_64 WebFont" />
-<style type="text/css">
-@font-face {
-  font-family: 'uni-05_64';
-    src:  url('font/uni-05_64.ttf.woff') format('woff'),
-    url('font/uni-05_64.ttf.svg#uni-05_64') format('svg'),
-    url('font/uni-05_64.ttf.eot'),
-    url('font/uni-05_64.eot?#iefix') format('embedded-opentype'); 
-    font-weight: normal;
-    font-style: normal;
-}
-html, body {
-  font-family: 'uni-05_64';  
-  color: white;
-  background: black;
-}
-#content {
-  padding: 10px;
-  display: block;
-  max-width: 400px;
-  margin: 0 auto;
-}
-#logo {	
-	display:block; 
-	max-width: 400px;
-	margin: 20px 0;
-}
-#content a {color: red; text-decoration: none;}
-.item {}
-.container {
-    height: 98vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-</style>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta http-equiv="X-UA-Compatible" content="ie=edge">
+
+	<title>KANYAGA</title>
+	<style>
+		html { scroll-behavior: smooth; }
+		body {
+			margin: 0;
+			font-family: monospace;
+			cursor: default;
+			color: #888;
+			background: #111;
+		}
+		video { display: none; }
+
+		#header {
+			position: relative;
+			width: 100%;
+			height: 100vh;
+			overflow: hidden;
+		}
+		#header canvas {
+			display: block;
+			width: 100%;
+			height: 100%;
+		}
+
+		#content {
+			width: 500px;
+			max-width: calc(100% - 40px);
+			margin: 0 auto 20px;
+			padding: 0;
+			list-style-type: none;
+			font-family: 'Dreamer', monospace;
+		}
+		#content ol { margin: 10px; padding: 0; }
+		#content ol li:hover { color: #555; }
+		#content a { display: block; }
+		#content a img {
+			display: block;
+			transition: 0.1s all ease-in-out;
+			border: rgba(0, 0, 0, 0.7) 2px solid;
+			box-shadow: 0 0 18px rgba(0, 0, 0, 0.7);
+			margin-top: 30px;
+			max-width: 100%;
+			height: auto;
+			transform: scale(0.95);
+		}
+		#content a:hover img {
+			transform: scale(1.0);
+			box-shadow: 0 0 13px rgba(0, 0, 0, 0.7);
+		}
+
+		a#tri {
+			display: block;
+			position: absolute;
+			z-index: 2;
+			bottom: 10px;
+			left: 0;
+			width: 100%;
+			height: 80px;
+			text-align: center;
+		}
+		#tri svg {
+			display: block;
+			width: 40px;
+			height: 40px;
+			margin: 0 auto;
+			transform: scale(1);
+			opacity: 0.2;
+			transition: 0.1s all ease-in-out;
+		}
+		#tri:hover svg {
+			transform: scale(1.4);
+			opacity: 0.5;
+		}
+	</style>
 </head>
 <body>
-	
-<div class="container">
-  <div id="content" class="item">
-    <img src="logo.svg" id="logo" width="400" height="112" alt="kanyaga logo" fetchpriority=high >
-  </div>
-</div>
 
-	<script defer src="https://cloud.umami.is/script.js" data-website-id="8f77e0aa-6a49-4635-9af0-214a3f359aae"></script>
-	
+	<video controls loop autoplay id="video">
+		<source src="droplets_1.mp4" type="video/mp4">
+	</video>
+
+	<header id="header">
+		<a href="#" id="tri">
+			<svg xmlns="http://www.w3.org/2000/svg" width="35" height="35">
+				<path d="m5.65 14 10.35 18.05 10.4-18.05z" fill="#fff"/>
+			</svg>
+		</a>
+	</header>
+
+	<article id="content"></article>
+
+	<script src="js/three.min.js"></script>
+	<script src="js/GLTFLoader.js"></script>
+	<script src="js/tween.min.js"></script>
+	<script src="js/marked.min.js"></script>
+	<script>
+	   // BLOG CONTENT
+	fetch("pages/projects.md")
+		.then(r => r.text())
+		.then(t => { document.getElementById("content").innerHTML = marked.parse(t); });
+
+		// scroll
+	document.getElementById("tri").addEventListener("click", function (e) {
+		e.preventDefault();
+		window.scrollBy({ top: window.innerHeight / 2, behavior: "smooth" });
+	});
+
+
+	// 3D header
+	var headerEl = document.getElementById("header");
+
+	/* ---------- audio ---------- */
+	var urls = [
+		"1.mp3","2.mp3","3.mp3","4.mp3","5.mp3",
+		"6.mp3","7.mp3","8.mp3","9.mp3","10.mp3",
+		"11.mp3","12.mp3","13.mp3","14.mp3","15.mp3",
+		"16.mp3","17.mp3","18.mp3","19.mp3"
+	].map(u => "mp3/" + u);
+
+	var preloaded = urls.map(function (u) {
+		var a = new Audio();
+		a.preload = 'auto';
+		a.src = u;
+		a.volume = 0.2;
+		a.mozPreservesPitch = false;
+		a.playbackRate = 1.5;
+		return a;
+	});
+	var nextClip = 0;
+
+	/* ---------- scene ---------- */
+	var scene  = new THREE.Scene();
+	var camera = new THREE.PerspectiveCamera(
+		60, headerEl.clientWidth / headerEl.clientHeight, 0.1, 100
+	);
+	camera.position.set(0, 0, 2);
+	scene.add(camera);
+
+	var renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+	renderer.setSize(headerEl.clientWidth, headerEl.clientHeight);
+	renderer.domElement.id = 'cnv';
+	headerEl.insertBefore(renderer.domElement, headerEl.firstChild);
+
+	/* ---------- lights ---------- */
+	scene.add(new THREE.AmbientLight(0x333333));
+	scene.add(new THREE.PointLight(0xffffff, 1.5, 20));
+	var light1 = new THREE.PointLight(0xffefef, 0.9);
+	light1.position.set(10, 20, 20);
+	scene.add(light1);
+
+	/* ---------- letters group ---------- */
+	var letters = new THREE.Group();
+	scene.add(letters);
+
+	/* ---------- video texture ---------- */
+	var videoTexture = new THREE.VideoTexture(video);
+	videoTexture.needsUpdate = true;
+
+	var videoMaterial = new THREE.MeshBasicMaterial({
+		map: videoTexture,
+		depthWrite: true
+	});
+	videoMaterial.map.magFilter = THREE.NearestFilter;
+	videoMaterial.map.minFilter = THREE.NearestFilter;
+	videoMaterial.needsUpdate = true;
+
+	/* ---------- loader ---------- */
+	new THREE.GLTFLoader().load(
+		'letters.gltf',
+		function (gltf) {
+			gltf.scene.traverse(function (child) {
+				if (child.isMesh) child.material = videoMaterial;
+			});
+			gltf.scene.scale.setScalar(0.7);
+			letters.add(gltf.scene);
+		},
+		function () {},
+		function (err) { console.log('GLTF load error', err); }
+	);
+
+	function anim() {
+		var delay = 0;
+		letters.traverse(function (child) {
+			if (!child.isMesh) return;
+			delay++;
+			setTimeout(function () { tweenit(child); }, delay * 20);
+		});
+	}
+
+	/* ---------- tween ---------- */
+	function tweenit(obj) {
+		if (obj.anim) return;
+		obj.anim = true;
+		audioPlay();
+
+		var rnd = Math.random() / 4;
+
+		new TWEEN.Tween(obj.scale)
+			.to({ y: 0.8 }, 50)
+			.easing(TWEEN.Easing.Quadratic.In)
+			.start();
+
+		new TWEEN.Tween(obj.position)
+			.to({ y: -0.03 }, 50)
+			.easing(TWEEN.Easing.Quadratic.InOut)
+			.onComplete(function () {
+				new TWEEN.Tween(obj.position)
+					.to({ y: Math.random() / 5 }, 100)
+					.easing(TWEEN.Easing.Quadratic.InOut)
+					.start();
+
+				new TWEEN.Tween(obj.scale)
+					.to({ x: 1, y: 1 + rnd, z: 1 }, 100 + rnd * 20)
+					.easing(TWEEN.Easing.Quadratic.InOut)
+					.start();
+			})
+			.start();
+
+		setTimeout(function () {
+			new TWEEN.Tween(obj.position)
+				.to({ x: 0, y: 0, z: 0 }, 100)
+				.easing(TWEEN.Easing.Quadratic.InOut)
+				.start();
+
+			new TWEEN.Tween(obj.scale)
+				.to({ x: 1, y: 1, z: 1 }, 100)
+				.easing(TWEEN.Easing.Quadratic.Out)
+				.onComplete(function () { obj.anim = false; })
+				.start();
+		}, 200 + rnd * 100);
+	}
+
+	/* ---------- audio ---------- */
+	function audioPlay() {
+		var clip = preloaded[nextClip];
+		nextClip = (nextClip + 1) % preloaded.length;
+
+		try { clip.currentTime = 0; } catch (e) {}
+
+		var p = clip.play();
+		if (p && typeof p.catch === 'function') {
+			p.catch(function (err) {
+				if (err && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+					console.warn('audio play failed:', err);
+				}
+			});
+		}
+	}
+
+	/* ---------- hover (only over the canvas) ---------- */
+	var raycaster = new THREE.Raycaster();
+	var pointer = new THREE.Vector2();
+
+	renderer.domElement.addEventListener('pointermove', function (event) {
+		var rect = renderer.domElement.getBoundingClientRect();
+		pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+		pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+		raycaster.setFromCamera(pointer, camera);
+
+		var intersects = raycaster.intersectObject(letters, true);
+		for (var k = 0; k < intersects.length; k++) {
+			if (intersects[k].object.isMesh) {
+				anim();
+				break;
+			}
+		}
+	});
+
+	/* ---------- resize ---------- */
+	window.addEventListener('resize', function () {
+		var w = headerEl.clientWidth;
+		var h = headerEl.clientHeight;
+		camera.aspect = w / h;
+		camera.updateProjectionMatrix();
+		renderer.setSize(w, h);
+	}, false);
+
+	/* ---------- loop ---------- */
+	function animate() {
+		requestAnimationFrame(animate);
+		TWEEN.update();
+		renderer.render(scene, camera);
+	}
+	animate();
+	</script>
 </body>
 </html>
