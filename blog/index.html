@@ -23,12 +23,6 @@
 			margin: 20px auto;
 			padding: 20px;
 		}
-		#content {
-			position: relative;
-			display: block;
-			min-height: 20px;
-			padding-bottom: 40px;
-		}
 		#wrapper li img {
 			display: block;
 			max-width: 400px;
@@ -77,47 +71,15 @@
 	</style>
 </head>
 <body>
-
 	<div id="wrapper">
 		<div id="nav"></div>
-		<div id="content"></div>
 	</div>
 
 	<script src="../js/marked.min.js"></script>
-
 	<script>
-		var content = document.getElementById("content");
-		async function makenav() {
-			let res = await fetch("../pages/nav.md");
-			let text = await res.text();
-			document.getElementById("nav").innerHTML = marked.parse(text);
-		}
-
-		async function runnav(here) {
-		    let res = await fetch("../pages/" + here + ".md");
-		    if (!res.ok) { content.innerHTML = "404: " + here; return; }
-
-			let res = await fetch("../pages/" + here + ".md");
-			let text = await res.text();
-
-			var article = document.createElement("article");
-			article.innerHTML = marked.parse(text);
-			article.id = here;
-
-			content.innerHTML = "";
-			content.appendChild(article);
-			history.replaceState(undefined, undefined, "#" + here);
-			document.body.className = here;
-		}
-
-		makenav();
-
-		var hash = window.location.hash.substring(1);
-		if (hash) {
-			runnav(hash);
-		} else {
-			runnav("home");
-		}
+		fetch("../pages/nav.md")
+			.then(r => r.text())
+			.then(t => document.getElementById("nav").innerHTML = marked.parse(t));
 	</script>
 </body>
 </html>
