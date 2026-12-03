@@ -7,3 +7,5 @@
 7. [![fluid](https://kanyaga.com/fluid/fluid.jpg)](https://kanyaga.com/fluid/)
 8. [![game](https://kanyaga.com/game/game.jpg)](https://kanyaga.com/game/)
 9. [![house](https://kanyaga.com/house2/house.jpg)](https://kanyaga.com/house2/)
+10. [![insect](https://kanyaga.com/insect/insect.jpg)](https://kanyaga.com/insect/)
+11. [![kanga](https://kanyaga.com/kanga/kanga.jpg)](https://kanyaga.com/kanga/)
