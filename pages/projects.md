@@ -5,3 +5,4 @@
 5. [![buns](https://kanyaga.com/buns/buns2.jpg)](https://kanyaga.com/buns/bunwalk2.html)
 6. [![flatland](https://kanyaga.com/flatland/flatland.jpg)](https://kanyaga.com/flatland/mama.html)
 7. [![fluid](https://kanyaga.com/fluid/fluid.jpg)](https://kanyaga.com/fluid/)
+8. [![game](https://kanyaga.com/game/game.jpg)](https://kanyaga.com/game/)
