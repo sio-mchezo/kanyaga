@@ -64,8 +64,9 @@ function startthree() {
   scene.add( boidbox );
   boidbox.visible = false;
 
-  camera.position.z = 100;
-  camera.position.y = 5;
+  
+  camera.position.y = 100;
+  camera.lookAt(0,0,0);
 
   // controls
   controls = new THREE.OrbitControls(camera, renderer.domElement);
