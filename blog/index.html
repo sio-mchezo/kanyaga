@@ -1,186 +1,151 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="description" content="sukuma wiki" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>blog</title>
-    <style>
-      @font-face {
-				font-family: Dreamer; 
-				src: url("../fonts/Dreamer.ttf") format("truetype");
-			}
-      body {
-        margin: 0;
-        background: #1a1a1b;
-        height: 100vh;
-        font-family: monospace;
-        color: #eee;
-      }
-      #wrapper {
-        max-width: 500px;
-        margin: 20px auto;
-        padding: 20px;
-      }
+<head>
+	<meta charset="utf-8" />
+	<meta name="description" content="sukuma wiki" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>blog</title>
+	<style>
+		@font-face {
+			font-family: Dreamer;
+			src: url("../fonts/Dreamer.ttf") format("truetype");
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			background: #1a1a1b;
+			min-height: 100vh;
+			font-family: monospace;
+			color: #eee;
+		}
+		#wrapper {
+			max-width: 500px;
+			margin: 20px auto;
+			padding: 20px;
+		}
+		#content {
+			position: relative;
+			display: block;
+			min-height: 20px;
+			padding-bottom: 40px;
+		}
+		#wrapper li img {
+			display: block;
+			max-width: 400px;
+			height: auto;
+		}
+		p { display: block; }
+		a {
+			color: #eee;
+			text-decoration: none;
+			cursor: pointer;
+		}
+		a:hover { color: yellow; }
+		h2, #demo {
+			font-weight: lighter;
+			font-size: 14px;
+			margin-bottom: 20px;
+			color: #eee;
+		}
+		button, h2 {
+			border: none;
+			outline: none;
+			background-color: transparent;
+			color: orange;
+			font-family: monospace;
+			cursor: pointer;
+		}
+		button:hover { color: red; }
+		#nav {
+			padding: 0;
+			margin-bottom: 20px;
+			list-style-type: square;
+		}
+		#nav li { margin-left: 20px; }
+		#nav li:hover { color: red; }
+		#nav a { display: block; }
+		#nav ul { margin: 0; padding: 0; }
+		#nav img {
+			background-color: rgba(0,0,0,0.4);
+			padding: 8px;
+		}
+		h1, h2, h3, h4 {
+			font-family: Dreamer;
+			font-size: 90%;
+		}
+		hr { background-color: red; }
+	</style>
+</head>
+<body>
 
-      #content {
-        position: relative;
-        display: block;
-        min-height: 20px;
-        padding-bottom: 40px;
-      }
-      #wrapper li img {
-        display:block;
-		max-width:400px;
-		height:auto;
-      }
-		p {
-        display: block;
-      }
-      a {
-        color: #eee;
-        text-decoration: none;
-        cursor: pointer;
-      }
-      a:hover {
-        color: yellow;
-      }
-      h2, #demo {
-        font-weight: lighter;
-        font-size: 14px;
-        margin-bottom: 20px;
-        color: #eee;
-      }
-      button,
-      h2 {
-        border: none;
-        outline: none;
-        background-color: transparent;
-        color: orange;
-        font-family: monospace;
-        cursor: pointer;
-      }
+	<div id="wrapper">
+		<h2>
+			<b>&because;</b>
+			<span onclick="txt = this.innerHTML; typeit()" id="demo">blog</span>
+		</h2>
 
-      button:hover {
-        color: red;
-      }
-      #nav {
-        padding: 0;
-        margin-bottom: 20px;
-        list-style-type: square;
-      }
-      #nav li {
-        margin-left: 20px;
-      }
-      #nav li:hover {
-        color: red;
-      }
-      #nav a {
-        display: block;
-      }
-      h1, h2, h3, h4 {
-        font-family: Dreamer; 
-        font-size: 90%;
-      }
-
-      #nav ul {
-        margin: 0;
-        padding: 0;
-      }
-      hr {
-        background-color: red;
-      }
-      #nav img {
-        background-color: rgba(0,0,0,0.4);
-        padding: 8px;
-      }
-      </style>
-  </head>
-  <body>
-
-    <div id="wrapper">
-      <h2>
-        <b>&because;</b>
-        <span onclick="txt = this.innerHTML; typeit()" id="demo">blog</span>
-      </h2>
-
-    <div id="nav">
-    </div>
-
-
-  </div>
-<!-- wrapper -->
-
+		<div id="nav"></div>
+		<div id="content"></div>
+	</div>
 
 	<script src="../js/marked.min.js"></script>
-    <script src="../js/zzfx.js"></script>
+	<script src="../js/zzfx.js"></script>
 
-    <script>
-      makenav();
+	<script>
+		var i = 0;
+		var txt = "kanyaga.com";
+		var speed = 90;
+		var demo = document.getElementById("demo");
+		var content = document.getElementById("content");
 
+		function typeit() {
+			demo.innerHTML = "";
+			i = 0;
+			setTimeout(typeWriter, 160);
+		}
 
-      var i = 0;
-      var txt = "kanyaga.com";
-      var speed = 90;
-      var demo = document.getElementById("demo");
+		function typeWriter() {
+			if (i < txt.length) {
+				demo.innerHTML += txt.charAt(i);
+				i++;
+				setTimeout(typeWriter, speed);
+				clicksnd();
+			}
+		}
 
-      function typeit() {
-        demo.innerHTML = "";
-        i = 0;
-        setTimeout(function () {
-          typeWriter();
-        }, 160);
-      }
+		function clicksnd() {
+			zzfxV = 0.01;
+			zzfx(...[, 0, 440, , 0.1, , 1, 1.5, , , , , , 0.2, , 0.6, 0.01]);
+		}
 
-      function typeWriter() {
-        if (i < txt.length) {
-          demo.innerHTML += txt.charAt(i);
-          i++;
-          setTimeout(typeWriter, speed);
-          clicksnd();
-        }
-      }
+		async function makenav() {
+			let res = await fetch("../pages/nav.md");
+			let text = await res.text();
+			document.getElementById("nav").innerHTML = marked.parse(text);
+		}
 
-      // audio
-      function clicksnd() {
-        zzfxV = 0.01;
-        zzfx(...[, 0, 440, , 0.1, , 1, 1.5, , , , , , 0.2, , 0.6, 0.01]);
-      }
+		async function runnav(here) {
+			let res = await fetch("../pages/" + here + ".md");
+			let text = await res.text();
 
-      // make nav
-      async function makenav() {
-        let file = await fetch("../pages/nav.md");
-        let text = await file.text();
-        document.getElementById("nav").innerHTML = marked.parse(text);
+			var article = document.createElement("article");
+			article.innerHTML = marked.parse(text);
+			article.id = here;
 
-      }
+			content.innerHTML = "";
+			content.appendChild(article);
+			history.replaceState(undefined, undefined, "#" + here);
+			document.body.className = here;
+		}
 
-      // run nav
-      async function runnav(here) {
-        let file = await fetch("../pages/" + here + ".md");
-        let text = await file.text();
-        var article = document.createElement("article");
-        article.innerHTML = marked.parse(text);
-        article.id = here;
-        content.innerHTML = "";
-        content.appendChild(article);
-        history.replaceState(undefined, undefined, "#" + here);
-        document.body.className = here;
-      }
+		makenav();
 
-
-      // start
-      // load page from URL
-      if (window.location.hash) {
-        var hash = window.location.hash.substring(1);
-        console.log(hash + " : from url");
-        run(hash);
-        history.replaceState(undefined, undefined, "#" + hash);
-      } else {
-        run("home");
-      }
-    </script>
-  </body>
+		var hash = window.location.hash.substring(1);
+		if (hash) {
+			runnav(hash);
+		} else {
+			runnav("home");
+		}
+	</script>
+</body>
 </html>
-
-
