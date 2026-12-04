@@ -1,0 +1,183 @@
+<html>
+<head>
+	<title>ghost dude</title>
+	<style>
+	body { margin: 0; }
+	canvas { width: 100%; height: 100% }
+	#colcanvas {width: 512px; height: 256px;
+		position: absolute; top: -64px;
+		left: -128px; transform: scale(0.5);}
+</style>
+</head>
+<body>
+<script src="https://kanyaga.com/js/three.min.js"></script>
+<script src="https://kanyaga.com/js/OrbitControls.min.js"></script>
+
+
+<script>
+
+
+var num = 0;
+	// face colour layer
+	var colcanvas = document.createElement('canvas');
+	coltx = colcanvas.getContext('2d');
+	colcanvas.id = "colcanvas";
+	colcanvas.width = 512;
+	colcanvas.height = 256;
+	var eimg = new Image();
+	var dimg = new Image();
+	var cimg = new Image();
+	var bimg = new Image();
+	var aimg = new Image();
+	eimg.src = "mouth.png";
+	dimg.src = "eyes.png";
+	cimg.src = "facetex2.png";
+	bimg.src = "blob.png";
+	aimg.src = "face.png";
+	cimg.onload = function () {
+		document.body.appendChild(colcanvas);
+		animate();
+
+//
+jumping = true;
+    setTimeout(function() { 
+    	jumping = false;
+    }, 2000);
+//
+	};
+
+
+	var scene = new THREE.Scene();
+	var camera = new THREE.PerspectiveCamera( 75, window.innerWidth/window.innerHeight, 0.1, 1000 );
+
+	var renderer = new THREE.WebGLRenderer({
+    	alpha: true,
+    	antialias: true
+  	});
+
+	renderer.setSize( window.innerWidth, window.innerHeight );
+	document.body.appendChild( renderer.domElement );
+
+	camera.position.z = 200;
+
+	// controls
+	controls = new THREE.OrbitControls(camera, renderer.domElement);
+	controls.enablePan = false;
+	controls.enableDamping = true;
+	controls.dampingFactor = 0.9;
+	controls.maxDistance = 300;
+	controls.minDistance = 10;
+
+	// light
+	var light3 = new THREE.PointLight( 0xffefef, 0.5 );
+	light3.position.set( 20, 1, 30 );
+	scene.add( light3 );
+	//
+	var light = new THREE.AmbientLight( 0x666666 );
+	scene.add( light );
+
+	// backlight
+	var directionalLight = new THREE.DirectionalLight( 0xffffff, 0.2 );
+	directionalLight.position.set(0,200,100)
+	directionalLight.rotation.set(-Math.PI/2,0,0)
+	scene.add( directionalLight );
+
+	//
+	var bumpcnv = new THREE.CanvasTexture(colcanvas);
+
+	bumpcnv.minFilter = bumpcnv.magFilter = THREE.LinearFilter;
+	bumpcnv.wrapS = THREE.RepeatWrapping;
+	bumpcnv.wrapT = THREE.RepeatWrapping;
+
+	// sphere face 
+	var geometry = new THREE.SphereBufferGeometry( 10, 200, 200 );
+	var material = new THREE.MeshStandardMaterial( { 
+	color: 0xfc0065,
+	  metalness: 0.1,
+	  map : bumpcnv,
+	  // map : facecol,
+	  bumpMap    :  bumpcnv,
+	  bumpScale  :  12,
+	  displacementMap: bumpcnv,
+	  displacementScale: 20
+	  } );
+
+	var sphere = new THREE.Mesh( geometry, material );
+	scene.add( sphere );
+
+
+	// groundplane
+	// var geometry = new THREE.PlaneBufferGeometry( 100, 100, 1 );
+	var geometry = new THREE.CircleBufferGeometry( 20, 32 );
+
+	var material = new THREE.MeshLambertMaterial( {color: 0xeeeeee, 
+		side: THREE.DoubleSide,
+		 // transparent:true, opacity:0.2
+	} );
+	shadow = new THREE.Mesh( geometry, material );
+	shadow.rotation.x = -Math.PI/2;
+	shadow.position.y = -37;
+	scene.add( shadow );
+
+
+
+
+	// events
+	window.addEventListener( 'resize', onWindowResize, false );
+	// resize event
+	function onWindowResize() {
+	camera.aspect = window.innerWidth / window.innerHeight;
+	camera.updateProjectionMatrix();
+	renderer.setSize( window.innerWidth, window.innerHeight );
+	}
+
+	// run
+	function runcycle(){
+// base img	
+	coltx.drawImage(cimg, 0, 0, 512, 256);
+	// move counter
+	num += 1.2;
+	var xnum = (Math.cos(num/10)*30)+200;
+	var ynum = (Math.sin((num+100)/10)*30)+200;
+	// console.log(xnum)
+
+
+	// shadow scale
+	shadow.scale.x = shadow.scale.y  =  (Math.cos((num-100)/10)/5)+1;	
+	// body rotate
+	sphere.rotation.x = (Math.cos(num/10)/5);
+	// body position
+	sphere.position.y = (Math.sin(num/10)*10);
+
+	// canvas overlays
+	// coltx.drawImage(aimg, 110, (xnum/2)-30);// face
+
+	
+	coltx.drawImage(eimg, 110, (xnum/2)-25, eimg.width, eimg.height*(3-ynum/110));// mouth
+	coltx.drawImage(dimg, 110, (xnum/2)-30, dimg.width, eimg.height*(xnum/100)-60);// eyes
+	coltx.drawImage(bimg, 20, xnum-80);// Rleg
+	coltx.drawImage(bimg, 138, xnum-80);// Lleg
+	coltx.drawImage(bimg, 400, ynum-80);// BRleg
+	coltx.drawImage(bimg, 280, ynum-80);// BRleg
+
+
+	sphere.material.displacementMap.needsUpdate = true;
+	sphere.material.bumpMap.needsUpdate = true;
+	sphere.material.map.needsUpdate = true;
+     
+	}
+
+	// render loop
+	var animate = function () {
+		requestAnimationFrame( animate );
+		renderer.render( scene, camera );
+		// if (jumping) {runcycle();}
+		runcycle();
+	};
+
+
+// 
+
+</script>
+</body>
+</html>
