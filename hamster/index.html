@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hamster Boid</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: monospace;
+      color: #bbb;
+    }
+    canvas {
+      image-rendering: pixelated;
+      box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    }
+    #info {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.7);
+      padding: 8px 12px;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div id="info"></div>
+  <canvas id="c" width="512" height="512"></canvas>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const info = document.getElementById('info');
+    const SIZE = 4;
+
+    // ===== Places =====
+    const HOUSE  = { x: 75,  y: 75  };
+    const WATER  = { x: 25,  y: 275 };
+    const FOOD   = { x: 25,  y: 325 };
+    const WHEEL  = { x: 256, y: 487 };
+    const TOILET = { x: 470, y: 40  };
+
+    // Wheel rectangle (for collision)
+    const WHEEL_RECT = { x: 156, y: 462, w: 200, h: 50 };
+
+    // ===== Hamster =====
+    let x = 256;
+    let y = 256;
+    let angle = Math.random() * Math.PI * 2;
+    let turnRate = 0;
+
+    // Needs
+    let hunger  = 30;
+    let thirst  = 20;
+    let energy  = 85;
+    let boredom = 15;
+
+    // Behavior
+    let state = "wander";
+    let targetX = null;
+    let targetY = null;
+    let idleTimer = 0;
+    let actionTimer = 0;          // stopped at an object
+
+    // Wheel specific
+    let onWheel = false;
+    let wheelSpeed = 0;           // starts at 0
+    let maxWheelSpeed = 1.8;
+    let onWheelStartTime = 0;
+    let wheelCooldown = 0;
+    let lastWheelTime = performance.now() - 60000;
+
+    const MIN_WHEEL_TIME = 6000;  // minimum 6 seconds on wheel
+
+    function isInsideWheel(px, py) {
+      return px + SIZE > WHEEL_RECT.x &&
+             px < WHEEL_RECT.x + WHEEL_RECT.w &&
+             py + SIZE > WHEEL_RECT.y;
+    }
+
+function arrive(target, stopTime, onArrive) {
+  const cx = x + SIZE / 2;
+  const cy = y + SIZE / 2;
+  const dist = Math.hypot(cx - target.x, cy - target.y);
+
+  if (dist < 14) {
+    // Gently pull toward center instead of snapping
+    x += (target.x - SIZE/2 - x) * 0.18;
+    y += (target.y - SIZE/2 - y) * 0.18;
+
+    // Once very close, stop and perform the action
+    if (dist < 6) {
+      actionTimer = stopTime;
+      state = "idle";
+      targetX = null;
+      targetY = null;
+      if (onArrive) onArrive();
+      return true;
+    }
+  }
+  return false;
+}
+    function update() {
+      // ===== Needs over time =====
+      hunger  = Math.min(100, hunger  + 0.016);
+      thirst  = Math.min(100, thirst  + 0.013);
+      energy  = Math.max(0,   energy  - 0.007);
+      boredom = Math.min(100, boredom + 0.021);   // faster boredom → more wheel visits
+
+      if (wheelCooldown > 0) wheelCooldown--;
+
+      // ===== Wheel speed rise / fall =====
+      if (onWheel) {
+        wheelSpeed = Math.min(maxWheelSpeed, wheelSpeed + 0.028);
+      } else if (wheelSpeed > 0) {
+        wheelSpeed = Math.max(0, wheelSpeed - 0.012);
+      }
+
+      // ===== Decision =====
+      if (onWheel) {
+        state = "onWheel";
+      }
+      else if (actionTimer > 0) {
+        actionTimer--;
+        state = "idle";
+        targetX = null;
+        targetY = null;
+      }
+      else if (idleTimer > 0) {
+        idleTimer--;
+        state = "idle";
+        targetX = null;
+        targetY = null;
+      }
+      else if (hunger > 70) {
+        state = "seekFood";
+        targetX = FOOD.x;
+        targetY = FOOD.y;
+      }
+      else if (thirst > 65) {
+        state = "seekWater";
+        targetX = WATER.x;
+        targetY = WATER.y;
+      }
+      else if (energy < 28) {
+        state = "seekHome";
+        targetX = HOUSE.x;
+        targetY = HOUSE.y;
+      }
+      else if (boredom > 40 && wheelCooldown <= 0) {
+        state = "seekWheel";
+        targetX = WHEEL.x;
+        targetY = WHEEL.y;
+      }
+      else if (Math.random() < 0.0012) {
+        state = "seekToilet";
+        targetX = TOILET.x;
+        targetY = TOILET.y;
+      }
+      else {
+        if (state === "wander" && Math.random() < 0.0035) {
+          idleTimer = 50 + Math.random() * 90;
+        } else {
+          state = "wander";
+          targetX = null;
+          targetY = null;
+        }
+      }
+
+      // ===== Steering =====
+      if (targetX !== null && !onWheel) {
+        const dx = targetX - (x + SIZE / 2);
+        const dy = targetY - (y + SIZE / 2);
+        const desired = Math.atan2(dy, dx);
+
+        let diff = desired - angle;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff >  Math.PI) diff -= Math.PI * 2;
+
+        turnRate += diff * 0.06;
+      } else if (state === "wander") {
+        turnRate += (Math.random() - 0.5) * 0.16;
+      }
+
+      turnRate *= 0.75;
+      angle += turnRate;
+
+      // ===== Speed =====
+      let speed = 0;
+      if (state === "idle" || onWheel || actionTimer > 0) {
+        speed = 0;
+      } else if (state === "seekFood" || state === "seekWater") {
+        speed = 2.2;
+      } else if (state === "seekHome" || state === "seekWheel" || state === "seekToilet") {
+        speed = 1.8;
+      } else {
+        speed = 1.5 + Math.sin(performance.now() * 0.003) * 0.4;
+      }
+
+      x += Math.cos(angle) * speed;
+      y += Math.sin(angle) * speed;
+
+      // ===== Walls =====
+      if (x < 0)          { x = 0;          angle = Math.PI - angle; turnRate *= -0.5; }
+      if (x > 512 - SIZE) { x = 512 - SIZE; angle = Math.PI - angle; turnRate *= -0.5; }
+      if (y < 0)          { y = 0;          angle = -angle;          turnRate *= -0.5; }
+      if (y > 512 - SIZE) { y = 512 - SIZE; angle = -angle;          turnRate *= -0.5; }
+
+      // ===== Smooth wheel collision (no jumping) =====
+      if (!onWheel && state !== "seekWheel") {
+        if (isInsideWheel(x, y)) {
+          const overlap = (y + SIZE) - WHEEL_RECT.y;
+          if (overlap > 0) {
+            y -= Math.min(overlap, 3.5);
+          }
+          if (Math.sin(angle) > 0.15) {
+            angle = -angle;
+            turnRate *= -0.45;
+          }
+        }
+      }
+
+      const cx = x + SIZE / 2;
+      const cy = y + SIZE / 2;
+
+      // ===== Arrive at objects & stop at center =====
+      if (state === "seekFood") {
+        arrive(FOOD, 90, () => {
+          hunger = Math.max(0, hunger - 45);
+        });
+      }
+
+      if (state === "seekWater") {
+        arrive(WATER, 80, () => {
+          thirst = Math.max(0, thirst - 40);
+        });
+      }
+
+      if (state === "seekHome") {
+        arrive(HOUSE, 120, () => {
+          energy = Math.min(100, energy + 40);
+        });
+      }
+
+      if (state === "seekToilet") {
+        arrive(TOILET, 70, () => {
+          hunger = Math.min(100, hunger + 12);   // toilet makes it a bit hungrier
+        });
+      }
+
+// ===== Wheel logic (smooth - no jumping) =====
+const distToWheel = Math.hypot(cx - WHEEL.x, cy - WHEEL.y);
+
+if (onWheel) {
+  const timeOnWheel = performance.now() - onWheelStartTime;
+
+  // Effects scale with current wheelSpeed
+  boredom = Math.max(0, boredom - 1.0 * wheelSpeed);
+  energy  = Math.max(0, energy  - 0.22 * wheelSpeed);
+
+  // Gently stay near the middle (no hard snap)
+  x += (WHEEL.x - SIZE/2 - x) * 0.12;
+  y += (WHEEL.y - SIZE/2 - y) * 0.12;
+
+  const canLeave = timeOnWheel >= MIN_WHEEL_TIME;
+  const shouldLeave = canLeave && (
+    boredom < 15 ||
+    energy < 20 ||
+    timeOnWheel > 14000
+  );
+
+  if (shouldLeave) {
+    onWheel = false;
+    wheelCooldown = 60;
+    lastWheelTime = performance.now();
+    state = "wander";
+    targetX = null;
+
+    // Gentle push upward instead of hard teleport
+    y -= 6;
+    angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+  }
+}
+else if (state === "seekWheel" && distToWheel < 16 && wheelCooldown <= 0) {
+  // Mount smoothly - no position snap
+  onWheel = true;
+  onWheelStartTime = performance.now();
+}
+    }
+
+    function drawbg() {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // house
+      ctx.fillStyle = '#222';
+      ctx.fillRect(0, 0, 150, 150);
+
+      // water
+      ctx.fillStyle = '#1a3333';
+      ctx.fillRect(0, 250, 50, 50);
+
+      // food
+      ctx.fillStyle = '#332211';
+      ctx.fillRect(0, 300, 50, 50);
+
+      // toilet
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.moveTo(512, 0);
+      ctx.lineTo(512, 150);
+      ctx.lineTo(362, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // wheel
+      ctx.fillStyle = '#444';
+      ctx.fillRect(WHEEL_RECT.x, WHEEL_RECT.y, WHEEL_RECT.w, WHEEL_RECT.h);
+    }
+
+    function draw() {
+      drawbg();
+
+      // hamster
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(Math.round(x), Math.round(y), SIZE, SIZE);
+
+      update();
+
+      const timeOnWheel = onWheel ? ((performance.now() - onWheelStartTime) / 1000).toFixed(1) : 0;
+
+      info.innerHTML = `
+        <b>${state.toUpperCase()}</b>${onWheel ? " • running" : ""}<br>
+        Hunger: ${hunger.toFixed(0)} &nbsp; Thirst: ${thirst.toFixed(0)}<br>
+        Energy: ${energy.toFixed(0)} &nbsp; Boredom: ${boredom.toFixed(0)}<br>
+        Wheel speed: ${wheelSpeed.toFixed(2)}
+        ${onWheel ? `<br>On wheel: ${timeOnWheel}s` : ""}
+      `;
+
+      requestAnimationFrame(draw);
+    }
+
+    draw();
+  </script>
+</body>
+</html>

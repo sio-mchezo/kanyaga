@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hamster Boid</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    canvas {
+      image-rendering: pixelated;
+      box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="512" height="512"></canvas>
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const SIZE = 4;
+
+    // Position
+    let x = 256;
+    let y = 256;
+
+    // Velocity
+    let vx = 1.5;
+    let vy = 0.8;
+
+    // smooth turning
+    let angle = Math.random() * Math.PI * 2;
+    let turnRate = 0;
+
+    function update() {
+      turnRate += (Math.random() - 0.5) * 0.15;
+      turnRate *= 0.72;
+      angle += turnRate;
+
+      // speed variation
+      const speed = 1.4 + Math.sin(performance.now() * 0.003) * 0.6;
+
+      vx = Math.cos(angle) * speed;
+      vy = Math.sin(angle) * speed;
+
+      x += vx;
+      y += vy;
+
+      if (x < 0) {
+        x = 0;
+        angle = Math.PI - angle;
+        turnRate *= -0.5;
+      } else if (x > 512 - SIZE) {
+        x = 512 - SIZE;
+        angle = Math.PI - angle;
+        turnRate *= -0.5;
+      }
+
+      if (y < 0) {
+        y = 0;
+        angle = -angle;
+        turnRate *= -0.5;
+      } else if (y > 512 - SIZE) {
+        y = 512 - SIZE;
+        angle = -angle;
+        turnRate *= -0.5;
+      }
+    }
+
+    function drawbg() {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 512, 512);
+
+        // house
+        ctx.fillStyle = '#222';
+        ctx.fillRect(0, 0, 150, 150);
+        // water
+        ctx.fillStyle = '#333';
+        ctx.fillRect(0, 250, 50, 50);
+        // food
+        ctx.fillStyle = '#444';
+        ctx.fillRect(0, 300, 50, 50);        
+        // corner toilet
+        ctx.fillStyle = '#555';
+        ctx.beginPath();
+        ctx.moveTo(512, 0);
+        ctx.lineTo(512, 150);
+        ctx.lineTo(362, 0);
+        ctx.closePath();
+        ctx.fill();
+        // wheel
+        ctx.fillStyle = '#666';
+        ctx.fillRect(156, 462, 200, 50);        
+    }
+
+    function draw() {
+      drawbg()
+
+      // white 4×4 square
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(Math.round(x), Math.round(y), SIZE, SIZE);
+
+      update();
+      requestAnimationFrame(draw);
+    }
+
+    draw();
+  </script>
+</body>
+</html>

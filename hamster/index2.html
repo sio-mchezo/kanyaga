@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hamster Boid</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: monospace;
+      color: #aaa;
+    }
+    canvas {
+      image-rendering: pixelated;
+      box-shadow: 0 0 20px rgba(0,0,0,0.6);
+    }
+    #stats {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      background: rgba(0,0,0,0.6);
+      padding: 8px 12px;
+      border-radius: 4px;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <div id="stats"></div>
+  <canvas id="c" width="512" height="512"></canvas>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const statsEl = document.getElementById('stats');
+    const SIZE = 6;
+    const AGENT_R = (SIZE - 1) / 2;
+
+    // ===== Environment =====
+    const HOUSE  = { x: 75,  y: 75,  r: 55 };
+    const WATER  = { x: 25,  y: 275, r: 28 };
+    const FOOD   = { x: 25,  y: 325, r: 28 };
+    const WHEEL  = { x: 256, y: 487, r: 45 };
+    const TOILET = { x: 470, y: 40,  r: 35 };
+
+    const WALLS = [
+      { x: 0,   y: 0,   w: 512, h: 4   },
+      { x: 0,   y: 508, w: 512, h: 4   },
+      { x: 0,   y: 0,   w: 4,   h: 512 },
+      { x: 508, y: 0,   w: 4,   h: 512 },
+      { x: 0,   y: 0,   w: 150, h: 6   },
+      { x: 0,   y: 0,   w: 6,   h: 150 },
+      { x: 144, y: 0,   w: 6,   h: 90  },
+    ];
+
+    // ===== Resources =====
+    const foodSupply  = { amount: 100, max: 100 };
+    const waterSupply = { amount: 100, max: 100 };
+
+    // ===== Poop =====
+    const poopPiles = [];
+
+    // ===== Hamster =====
+    const hamster = {
+      x: 256, y: 256,
+      angle: 0,
+      phase: Math.random() * Math.PI * 2,
+
+      needs: {
+        hunger: 35, thirst: 25, energy: 80, boredom: 10, poop: 0,
+      },
+
+      state: 'wander',
+      finalTarget: null,
+      path: [],
+      restTimer: 0,
+      sitCooldown: 0,
+
+      consuming: null,   // { kind, timeLeft } while eating/drinking/resting
+
+      onWheel: false,
+      wheelAngle: 0,
+    };
+
+    // ===== Geometry =====
+    function aabbOverlapPoint(px, py, r) {
+      for (const w of WALLS) {
+        const nx = Math.max(w.x, Math.min(px, w.x + w.w));
+        const ny = Math.max(w.y, Math.min(py, w.y + w.h));
+        const dx = px - nx, dy = py - ny;
+        if (dx*dx + dy*dy < r*r) return true;
+      }
+      return false;
+    }
+
+    function pathClear(ax, ay, bx, by, r) {
+      const d = Math.hypot(bx - ax, by - ay);
+      const steps = Math.max(2, Math.ceil(d / 3));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        if (aabbOverlapPoint(ax + (bx - ax) * t, ay + (by - ay) * t, r)) return false;
+      }
+      return true;
+    }
+
+    // ===== Detour planner =====
+    function planPath(sx, sy, gx, gy) {
+      if (pathClear(sx, sy, gx, gy, AGENT_R)) return [{ x: gx, y: gy }];
+
+      const corners = [];
+      for (const w of WALLS) {
+        if (w.w >= 500 || w.h >= 500) continue;
+        const pts = [
+          { x: w.x - AGENT_R - 1,           y: w.y - AGENT_R - 1 },
+          { x: w.x + w.w + AGENT_R + 1,     y: w.y - AGENT_R - 1 },
+          { x: w.x + w.w + AGENT_R + 1,     y: w.y + w.h + AGENT_R + 1 },
+          { x: w.x - AGENT_R - 1,           y: w.y + w.h + AGENT_R + 1 },
+        ];
+        for (const p of pts) {
+          if (p.x < AGENT_R || p.x > 512 - AGENT_R) continue;
+          if (p.y < AGENT_R || p.y > 512 - AGENT_R) continue;
+          if (aabbOverlapPoint(p.x, p.y, AGENT_R)) continue;
+          corners.push(p);
+        }
+      }
+
+      let best = null, bestD = Infinity;
+      for (const c of corners) {
+        if (!pathClear(sx, sy, c.x, c.y, AGENT_R)) continue;
+        const d = Math.hypot(c.x - sx, c.y - sy);
+        if (d >= bestD) continue;
+        if (pathClear(c.x, c.y, gx, gy, AGENT_R)) { best = c; bestD = d; }
+      }
+      if (best) return [best, { x: gx, y: gy }];
+
+      let anyV = null, anyD = Infinity;
+      for (const c of corners) {
+        if (!pathClear(sx, sy, c.x, c.y, AGENT_R)) continue;
+        const d = Math.hypot(c.x - sx, c.y - sy);
+        if (d < anyD) { anyD = d; anyV = c; }
+      }
+      if (anyV) return [anyV].concat(planPath(anyV.x, anyV.y, gx, gy));
+
+      return [{ x: gx, y: gy }];
+    }
+
+    // ===== State picker =====
+    function pickState(h) {
+      const n = h.needs;
+      const urgency = {
+        seekFood:  n.hunger  > 65 ? n.hunger : 0,
+        seekWater: n.thirst  > 60 ? n.thirst : 0,
+        rest:      n.energy  < 25 ? (100 - n.energy) : 0,
+        seekWheel: n.boredom > 55 ? n.boredom : 0,
+        toilet:    n.poop    > 70 ? n.poop : 0,
+      };
+      let best = null, bestV = 0;
+      for (const k in urgency) if (urgency[k] > bestV) { bestV = urgency[k]; best = k; }
+      if (!best) return { state: 'wander', target: null };
+      const targets = {
+        seekFood:  { x: FOOD.x,   y: FOOD.y   },
+        seekWater: { x: WATER.x,  y: WATER.y  },
+        rest:      { x: HOUSE.x,  y: HOUSE.y  },
+        seekWheel: { x: WHEEL.x,  y: WHEEL.y  },
+        toilet:    { x: TOILET.x, y: TOILET.y },
+      };
+      return { state: best, target: targets[best] };
+    }
+
+    // ===== Near wander point (short hops, reads as sniffing) =====
+    function pickWanderPoint(h) {
+      for (let tries = 0; tries < 20; tries++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = 10 + Math.random() * 25;   // SHORT hops
+        const px = h.x + Math.cos(a) * d;
+        const py = h.y + Math.sin(a) * d;
+        if (px < AGENT_R || px > 512 - AGENT_R) continue;
+        if (py < AGENT_R || py > 512 - AGENT_R) continue;
+        if (aabbOverlapPoint(px, py, AGENT_R)) continue;
+        if (!pathClear(h.x, h.y, px, py, AGENT_R)) continue;
+        return { x: px, y: py };
+      }
+      return null;
+    }
+
+    // ===== Consume a need for one tick while at the target =====
+    function tickConsuming(h, dt) {
+      const c = h.consuming;
+      if (!c) return false;
+      c.timeLeft -= dt;
+      const rate = dt * 60;
+
+      if (c.kind === 'food' && foodSupply.amount > 0) {
+        h.needs.hunger = Math.max(0, h.needs.hunger - 0.9 * rate);
+        foodSupply.amount = Math.max(0, foodSupply.amount - 0.7 * rate);
+        if (foodSupply.amount <= 0) c.timeLeft = 0;
+      } else if (c.kind === 'water' && waterSupply.amount > 0) {
+        h.needs.thirst = Math.max(0, h.needs.thirst - 0.8 * rate);
+        waterSupply.amount = Math.max(0, waterSupply.amount - 0.6 * rate);
+        if (waterSupply.amount <= 0) c.timeLeft = 0;
+      } else if (c.kind === 'rest') {
+        h.needs.energy = Math.min(100, h.needs.energy + 0.5 * rate);
+        if (h.needs.energy >= 95) c.timeLeft = 0;
+      } else if (c.kind === 'toilet') {
+        h.needs.poop = Math.max(0, h.needs.poop - 1.5 * rate);
+        if (Math.random() < 0.15 && poopPiles.length < 60) {
+          poopPiles.push({
+            x: h.x + (Math.random() - 0.5) * 16,
+            y: h.y + (Math.random() - 0.5) * 16,
+            size: 2 + Math.random() * 2,
+          });
+        }
+      }
+
+      if (c.timeLeft <= 0) {
+        h.consuming = null;
+        // After consuming, force a fresh state decision next frame.
+        h.state = 'wander';
+        h.finalTarget = null;
+        h.path = [];
+        h.sitCooldown = 0.5;
+      }
+      return true;
+    }
+
+    // ===== Update =====
+    function update(dt) {
+      const h = hamster;
+      const n = h.needs;
+      const t = performance.now() * 0.001;
+
+      // Decay needs (always, even while sitting/consuming).
+      n.hunger  = Math.min(100, n.hunger  + 0.018 * dt * 60);
+      n.thirst  = Math.min(100, n.thirst  + 0.014 * dt * 60);
+      n.energy  = Math.max(0,   n.energy  - 0.009 * dt * 60);
+      n.boredom = Math.min(100, n.boredom + 0.012 * dt * 60);
+      n.poop    = Math.min(100, n.poop    + 0.010 * dt * 60);
+
+      // Always tick the sit cooldown, even while sitting.
+      h.sitCooldown = Math.max(0, h.sitCooldown - dt);
+
+      // === Mode 1: consuming ===
+      if (h.consuming) {
+        h.onWheel = false;
+        tickConsuming(h, dt);
+        return;
+      }
+
+      // === Mode 2: sitting ===
+      if (h.restTimer > 0) {
+        h.restTimer -= dt;
+        h.onWheel = false;
+        return;
+      }
+
+      // === Mode 3: wheel ===
+      h.onWheel = false;
+      if (h.state === 'seekWheel' &&
+          Math.hypot(h.x - WHEEL.x, h.y - WHEEL.y) < WHEEL.r &&
+          h.path.length === 0) {
+        h.onWheel = true;
+        h.wheelAngle += 0.25 * dt * 60;
+        const radius = WHEEL.r * 0.6;
+        h.x = WHEEL.x + Math.cos(h.wheelAngle) * radius - SIZE / 2;
+        h.y = WHEEL.y + Math.sin(h.wheelAngle) * radius - SIZE / 2;
+        h.angle = h.wheelAngle + Math.PI / 2;
+        n.boredom = Math.max(0, n.boredom - 0.9 * dt * 60);
+        n.energy  = Math.max(0, n.energy  - 0.15 * dt * 60);
+        if (n.boredom < 10 || n.energy < 20) {
+          h.state = 'wander';
+          h.finalTarget = null;
+          h.path = [];
+        }
+        return;
+      }
+
+      // === Pick a fresh state if wandering and idle ===
+      if (h.state === 'wander' && h.path.length === 0 && h.sitCooldown <= 0) {
+        const pick = pickState(h);
+        if (pick.state !== 'wander') {
+          h.state = pick.state;
+          h.finalTarget = pick.target;
+          h.path = planPath(h.x, h.y, pick.target.x, pick.target.y);
+        } else {
+          const p = pickWanderPoint(h);
+          if (p) {
+            h.path = [p];
+            h.finalTarget = p;
+            // Small chance to pause before starting the hop.
+            if (Math.random() < 0.15) {
+              h.restTimer = 0.2 + Math.random() * 0.4;
+              h.sitCooldown = 1.0;
+              return;
+            }
+          } else {
+            // Couldn't find a point — brief wait, not a long one.
+            h.restTimer = 0.3;
+            h.sitCooldown = 0.5;
+            return;
+          }
+        }
+      }
+
+      // === Follow waypoint ===
+      if (h.path.length > 0) {
+        const wp = h.path[0];
+        const dx = wp.x - h.x;
+        const dy = wp.y - h.y;
+        const d = Math.hypot(dx, dy);
+
+        if (d < 1.5) {
+          h.path.shift();
+          if (h.path.length === 0) {
+            // Reached final destination — start consuming if need-driven.
+            if (h.state === 'seekFood')       h.consuming = { kind: 'food',   timeLeft: 1.5 + Math.random() };
+            else if (h.state === 'seekWater') h.consuming = { kind: 'water',  timeLeft: 1.0 + Math.random() * 0.8 };
+            else if (h.state === 'rest')      h.consuming = { kind: 'rest',   timeLeft: 2.0 + Math.random() * 2.0 };
+            else if (h.state === 'toilet')    h.consuming = { kind: 'toilet', timeLeft: 1.2 + Math.random() * 0.8 };
+            // If it was a wander waypoint, occasionally pause.
+            else if (h.state === 'wander' && Math.random() < 0.15) {
+              h.restTimer = 0.2 + Math.random() * 0.4;
+              h.sitCooldown = 1.0;
+            }
+          }
+          return;
+        }
+
+        let speed = 1.6;
+        if (h.state === 'seekFood' || h.state === 'seekWater') speed = 2.2;
+        if (h.state === 'rest') speed = 1.2;
+        speed += Math.sin(t * 4 + h.phase) * 0.2;
+
+        const stepX = (dx / d) * speed * dt * 60;
+        const stepY = (dy / d) * speed * dt * 60;
+
+        if (!aabbOverlapPoint(h.x + stepX, h.y, AGENT_R)) {
+          h.x += stepX;
+        } else if (!aabbOverlapPoint(h.x, h.y + stepY, AGENT_R)) {
+          h.y += stepY;
+        } else {
+          // Blocked both axes — drop waypoint, replan.
+          h.path.shift();
+          if (h.path.length === 0 && h.state !== 'wander') {
+            // Couldn't reach the target; give up and wander.
+            h.state = 'wander';
+            h.finalTarget = null;
+          }
+          return;
+        }
+
+        h.angle = Math.atan2(stepY, stepX);
+      }
+    }
+
+    // ===== Background =====
+    const bg = document.createElement('canvas');
+    bg.width = 512; bg.height = 512;
+    const bgc = bg.getContext('2d');
+    (function buildBackground() {
+      bgc.fillStyle = '#000'; bgc.fillRect(0, 0, 512, 512);
+      bgc.fillStyle = '#222'; bgc.fillRect(0, 0, 150, 150);
+      bgc.fillStyle = '#1a3a4a'; bgc.fillRect(0, 250, 50, 50);
+      bgc.fillStyle = '#3a2a1a'; bgc.fillRect(0, 300, 50, 50);
+      bgc.fillStyle = '#333';
+      bgc.beginPath();
+      bgc.moveTo(512, 0); bgc.lineTo(512, 150); bgc.lineTo(362, 0);
+      bgc.closePath(); bgc.fill();
+      bgc.fillStyle = '#444'; bgc.fillRect(156, 462, 200, 50);
+      bgc.fillStyle = '#666';
+      for (const w of WALLS) bgc.fillRect(w.x, w.y, w.w, w.h);
+    })();
+
+    // ===== Draw =====
+    function draw() {
+      ctx.drawImage(bg, 0, 0);
+
+      drawBar(FOOD.x - 20, FOOD.y - 24, foodSupply.amount / foodSupply.max, '#8bc34a');
+      drawBar(WATER.x - 20, WATER.y - 24, waterSupply.amount / waterSupply.max, '#3a7bd5');
+
+      ctx.fillStyle = '#6b4a2b';
+      for (const p of poopPiles) ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+
+      const h = hamster;
+
+      // Path debug
+      if (h.path.length > 1) {
+        ctx.strokeStyle = 'rgba(255,100,255,0.25)';
+        ctx.beginPath();
+        ctx.moveTo(h.x + SIZE/2, h.y + SIZE/2);
+        for (const wp of h.path) ctx.lineTo(wp.x, wp.y);
+        ctx.stroke();
+      }
+
+      // Body tint: green on wheel, blue while consuming, dim while sitting
+      let body = '#fff';
+      if (h.onWheel)          body = '#8f8';
+      else if (h.consuming)   body = '#ffb';
+      else if (h.restTimer>0) body = '#ccf';
+
+      ctx.fillStyle = body;
+      ctx.fillRect(Math.round(h.x), Math.round(h.y), SIZE, SIZE);
+
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(
+        Math.round(h.x + SIZE/2 + Math.cos(h.angle) * 6 - 1),
+        Math.round(h.y + SIZE/2 + Math.sin(h.angle) * 6 - 1),
+        2, 2
+      );
+
+      let mode = 'walking';
+      if (h.onWheel)        mode = 'on wheel';
+      else if (h.consuming) mode = h.consuming.kind + ' (' + h.consuming.timeLeft.toFixed(1) + 's)';
+      else if (h.restTimer>0) mode = 'sitting (' + h.restTimer.toFixed(1) + 's)';
+
+      statsEl.textContent =
+        `State:   ${h.state}  [${mode}]\n` +
+        `Hunger:  ${h.needs.hunger.toFixed(0).padStart(3)}   ` +
+        `Thirst: ${h.needs.thirst.toFixed(0).padStart(3)}\n` +
+        `Energy:  ${h.needs.energy.toFixed(0).padStart(3)}   ` +
+        `Boredom:${h.needs.boredom.toFixed(0).padStart(3)}\n` +
+        `Poop:    ${h.needs.poop.toFixed(0).padStart(3)}\n` +
+        `Food:    ${foodSupply.amount.toFixed(0).padStart(3)}   ` +
+        `Water:  ${waterSupply.amount.toFixed(0).padStart(3)}\n` +
+        `Path:    ${h.path.length} wp`;
+    }
+
+    function drawBar(x, y, frac, color) {
+      ctx.fillStyle = '#111'; ctx.fillRect(x, y, 40, 4);
+      ctx.fillStyle = color;  ctx.fillRect(x, y, 40 * Math.max(0, Math.min(1, frac)), 4);
+    }
+
+    // ===== Loop =====
+    let last = performance.now();
+    function loop() {
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>

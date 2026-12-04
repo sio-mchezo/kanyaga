@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hamster Boid</title>
+  <style>
+    body {
+      margin: 0;
+      background: #222;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: monospace;
+      color: #aaa;
+    }
+    canvas {
+      image-rendering: pixelated;
+      box-shadow: 0 0 20px rgba(0,0,0,0.6);
+    }
+    #stats {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      background: rgba(0,0,0,0.6);
+      padding: 8px 12px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="stats"></div>
+  <canvas id="c" width="512" height="512"></canvas>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const statsEl = document.getElementById('stats');
+    const SIZE = 4;
+
+    // ===== Environment centers =====
+    const HOUSE  = { x: 75,  y: 75  };
+    const WATER  = { x: 25,  y: 275 };
+    const FOOD   = { x: 25,  y: 325 };
+    const WHEEL  = { x: 256, y: 487 };
+    const TOILET = { x: 470, y: 40  };
+
+    // ===== Hamster state =====
+    let x = 256;
+    let y = 256;
+    let angle = Math.random() * Math.PI * 2;
+    let turnRate = 0;
+
+    let hunger  = 35;
+    let thirst  = 25;
+    let energy  = 80;
+    let boredom = 10;
+
+    let state = "wander";
+    let targetX = null;
+    let targetY = null;
+
+    let onWheel = false;
+    let wheelTimer = 0;
+
+    function update() {
+      // Needs change over time
+      hunger  = Math.min(100, hunger  + 0.018);
+      thirst  = Math.min(100, thirst  + 0.014);
+      energy  = Math.max(0,   energy  - 0.009);
+      boredom = Math.min(100, boredom + 0.012);
+
+      // Decision making
+      if (hunger > 65) {
+        state = "seekFood";
+        targetX = FOOD.x;
+        targetY = FOOD.y;
+      } else if (thirst > 60) {
+        state = "seekWater";
+        targetX = WATER.x;
+        targetY = WATER.y;
+      } else if (energy < 25) {
+        state = "rest";
+        targetX = HOUSE.x;
+        targetY = HOUSE.y;
+      } else if (boredom > 55 || Math.random() < 0.0015) {
+        state = "seekWheel";
+        targetX = WHEEL.x;
+        targetY = WHEEL.y;
+      } else if (Math.random() < 0.0008) {
+        state = "toilet";
+        targetX = TOILET.x;
+        targetY = TOILET.y;
+      } else if (state !== "wander") {
+        // stay in current goal for a bit, then go back to wander
+        if (Math.random() < 0.01) {
+          state = "wander";
+          targetX = null;
+          targetY = null;
+        }
+      }
+
+      // Steering toward target
+      if (targetX !== null) {
+        const dx = targetX - (x + SIZE / 2);
+        const dy = targetY - (y + SIZE / 2);
+        const dist = Math.hypot(dx, dy);
+        const desired = Math.atan2(dy, dx);
+
+        let diff = desired - angle;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff >  Math.PI) diff -= Math.PI * 2;
+
+        turnRate += diff * 0.055;
+      } else {
+        // pure wander
+        turnRate += (Math.random() - 0.5) * 0.18;
+      }
+
+      turnRate *= 0.78;
+      angle += turnRate;
+
+      // Speed depends on state
+      let speed = 1.5;
+      if (state === "seekFood" || state === "seekWater") speed = 2.1;
+      if (state === "rest") speed = 1.1;
+      if (onWheel) speed = 0;
+
+      // slight organic variation
+      speed += Math.sin(performance.now() * 0.004) * 0.25;
+
+      const vx = Math.cos(angle) * speed;
+      const vy = Math.sin(angle) * speed;
+
+      x += vx;
+      y += vy;
+
+      // Wall bouncing
+      if (x < 0) {
+        x = 0;
+        angle = Math.PI - angle;
+        turnRate *= -0.4;
+      } else if (x > 512 - SIZE) {
+        x = 512 - SIZE;
+        angle = Math.PI - angle;
+        turnRate *= -0.4;
+      }
+
+      if (y < 0) {
+        y = 0;
+        angle = -angle;
+        turnRate *= -0.4;
+      } else if (y > 512 - SIZE) {
+        y = 512 - SIZE;
+        angle = -angle;
+        turnRate *= -0.4;
+      }
+
+      // Interactions
+      const cx = x + SIZE / 2;
+      const cy = y + SIZE / 2;
+
+      // Eat
+      if (Math.hypot(cx - FOOD.x, cy - FOOD.y) < 28) {
+        hunger = Math.max(0, hunger - 1.8);
+        if (hunger < 15) {
+          state = "wander";
+          targetX = null;
+        }
+      }
+
+      // Drink
+      if (Math.hypot(cx - WATER.x, cy - WATER.y) < 28) {
+        thirst = Math.max(0, thirst - 1.6);
+        if (thirst < 12) {
+          state = "wander";
+          targetX = null;
+        }
+      }
+
+      // Rest in house
+      if (Math.hypot(cx - HOUSE.x, cy - HOUSE.y) < 55) {
+        energy = Math.min(100, energy + 0.35);
+        if (energy > 85) {
+          state = "wander";
+          targetX = null;
+        }
+      }
+
+      // Wheel
+      if (Math.hypot(cx - WHEEL.x, cy - WHEEL.y) < 45) {
+        onWheel = true;
+        wheelTimer++;
+        boredom = Math.max(0, boredom - 0.9);
+        energy  = Math.max(0, energy  - 0.15);
+        // stay roughly on the wheel
+        x += (WHEEL.x - cx) * 0.08;
+        y += (WHEEL.y - cy) * 0.08;
+      } else {
+        onWheel = false;
+        wheelTimer = 0;
+      }
+
+      // Toilet (just visits and leaves)
+      if (state === "toilet" && Math.hypot(cx - TOILET.x, cy - TOILET.y) < 35) {
+        if (Math.random() < 0.02) {
+          state = "wander";
+          targetX = null;
+        }
+      }
+    }
+
+    function drawbg() {
+      // black
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // house
+      ctx.fillStyle = '#222';
+      ctx.fillRect(0, 0, 150, 150);
+
+      // water
+      ctx.fillStyle = '#1a3a4a';
+      ctx.fillRect(0, 250, 50, 50);
+
+      // food
+      ctx.fillStyle = '#3a2a1a';
+      ctx.fillRect(0, 300, 50, 50);
+
+      // corner toilet
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.moveTo(512, 0);
+      ctx.lineTo(512, 150);
+      ctx.lineTo(362, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // wheel
+      ctx.fillStyle = '#444';
+      ctx.fillRect(156, 462, 200, 50);
+    }
+
+    function draw() {
+      drawbg();
+
+      // hamster
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(Math.round(x), Math.round(y), SIZE, SIZE);
+
+      // tiny direction indicator (optional, looks nice)
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(
+        Math.round(x + SIZE/2 + Math.cos(angle)*5 - 1),
+        Math.round(y + SIZE/2 + Math.sin(angle)*5 - 1),
+        2, 2
+      );
+
+      update();
+
+      // stats overlay
+      statsEl.innerHTML = `
+        State: <b>${state}</b><br>
+        Hunger: ${hunger.toFixed(0)} &nbsp; Thirst: ${thirst.toFixed(0)}<br>
+        Energy: ${energy.toFixed(0)} &nbsp; Boredom: ${boredom.toFixed(0)}
+        ${onWheel ? "<br><span style='color:#8f8'>ON WHEEL</span>" : ""}
+      `;
+
+      requestAnimationFrame(draw);
+    }
+
+    draw();
+  </script>
+</body>
+</html>

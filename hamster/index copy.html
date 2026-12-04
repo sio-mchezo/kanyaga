@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Hamster Sim</title>
+<style>
+  html, body { margin:0; height:100%; background:#1a1a1a; overflow:hidden; }
+  canvas { display:block; }
+  #hud {
+    position:absolute; top:8px; left:8px; color:#fff;
+    font:12px monospace; white-space:pre; z-index:10;
+    pointer-events:none;
+  }
+</style>
+</head>
+<body>
+<div id="hud"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/102/three.js"></script>
+<script>
+// ---------------------------------------------------------------------------
+// WORLD
+// ---------------------------------------------------------------------------
+const CAGE = { w: 20, h: 20 };
+const WALL_THICKNESS = 0.6;
+const AGENT_RADIUS = 0.35;
+
+const walls = [
+  // outer cage
+  { x: 0,       y: 0,        w: CAGE.w + WALL_THICKNESS, h: WALL_THICKNESS },
+  { x: 0,       y: CAGE.h,   w: CAGE.w + WALL_THICKNESS, h: WALL_THICKNESS },
+  { x: 0,       y: CAGE.h/2, w: WALL_THICKNESS, h: CAGE.h + WALL_THICKNESS },
+  { x: CAGE.w,  y: CAGE.h/2, w: WALL_THICKNESS, h: CAGE.h + WALL_THICKNESS },
+  // house: U-shape opening downward
+  { x: 5,  y: 5,   w: 4, h: 0.5 },
+  { x: 3,  y: 6.5, w: 0.5, h: 3 },
+  { x: 7,  y: 6.5, w: 0.5, h: 3 },
+  // pillar
+  { x: 13, y: 10, w: 2, h: 2 },
+];
+
+// POIs — all get { x, y, r, kind }
+const POIS = {
+  water:  { x: 17, y: 17, r: 0.9, kind: 'water' },
+  food:   { x: 3,  y: 17, r: 0.9, kind: 'food' },
+  wheel:  { x: 17, y: 3,  r: 1.0, kind: 'wheel' },
+  toilet: { x: 10, y: 3,  r: 0.9, kind: 'toilet' },
+  house:  { x: 5,  y: 6.5, r: 1.0, kind: 'house' },   // sleep spot inside house
+};
+
+// ---------------------------------------------------------------------------
+// GEOMETRY
+// ---------------------------------------------------------------------------
+function rectCorners(r) {
+  return [
+    { x: r.x - r.w/2, y: r.y - r.h/2 },
+    { x: r.x + r.w/2, y: r.y - r.h/2 },
+    { x: r.x + r.w/2, y: r.y + r.h/2 },
+    { x: r.x - r.w/2, y: r.y + r.h/2 },
+  ];
+}
+
+function segIntersectsRect(a, b, r) {
+  const minX = r.x - r.w/2, maxX = r.x + r.w/2;
+  const minY = r.y - r.h/2, maxY = r.y + r.h/2;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let t0 = 0, t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [a.x - minX, maxX - a.x, a.y - minY, maxY - a.y];
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) { if (q[i] < 0) return false; }
+    else {
+      const t = q[i] / p[i];
+      if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+      else          { if (t < t0) return false; if (t < t1) t1 = t; }
+    }
+  }
+  return true;
+}
+
+function pointInRect(p, r, pad = 0) {
+  return Math.abs(p.x - r.x) <= r.w/2 + pad &&
+         Math.abs(p.y - r.y) <= r.h/2 + pad;
+}
+
+function inflate(r, by) {
+  return { x: r.x, y: r.y, w: r.w + by*2, h: r.h + by*2 };
+}
+const inflatedWalls = walls.map(r => inflate(r, AGENT_RADIUS));
+
+function walkable(p) {
+  for (const r of inflatedWalls) if (pointInRect(p, r)) return false;
+  return p.x > AGENT_RADIUS && p.x < CAGE.w - AGENT_RADIUS &&
+         p.y > AGENT_RADIUS && p.y < CAGE.h - AGENT_RADIUS;
+}
+
+function segClear(a, b) {
+  for (const r of inflatedWalls) if (segIntersectsRect(a, b, r)) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// NAV GRAPH
+// ---------------------------------------------------------------------------
+function buildNavNodes() {
+  const nodes = [];
+  for (const r of inflatedWalls) {
+    for (const c of rectCorners(r)) {
+      const dx = Math.sign(c.x - r.x) * 0.05;
+      const dy = Math.sign(c.y - r.y) * 0.05;
+      const p = { x: c.x + dx, y: c.y + dy };
+      if (walkable(p)) nodes.push(p);
+    }
+  }
+  return nodes;
+}
+const navNodes = buildNavNodes();
+
+const navEdges = navNodes.map(() => []);
+for (let i = 0; i < navNodes.length; i++) {
+  for (let j = i+1; j < navNodes.length; j++) {
+    if (segClear(navNodes[i], navNodes[j])) {
+      navEdges[i].push(j);
+      navEdges[j].push(i);
+    }
+  }
+}
+
+function findPath(start, goal) {
+  if (!walkable(start) || !walkable(goal)) return [start, goal];
+  if (segClear(start, goal)) return [start, goal];
+
+  const N = navNodes.length;
+  const gScore = new Array(N).fill(Infinity);
+  const fScore = new Array(N).fill(Infinity);
+  const cameFrom = new Array(N).fill(-1);
+  const open = new Set();
+  const closed = new Set();
+  const h = (i) => Math.hypot(navNodes[i].x - goal.x, navNodes[i].y - goal.y);
+
+  for (let i = 0; i < N; i++) {
+    if (segClear(start, navNodes[i])) {
+      gScore[i] = Math.hypot(navNodes[i].x - start.x, navNodes[i].y - start.y);
+      fScore[i] = gScore[i] + h(i);
+      open.add(i);
+    }
+  }
+
+  while (open.size) {
+    let best = -1, bestF = Infinity;
+    for (const i of open) if (fScore[i] < bestF) { bestF = fScore[i]; best = i; }
+    if (best === -1) break;
+
+    if (segClear(navNodes[best], goal)) {
+      const path = [goal];
+      let cur = best;
+      while (cur !== -1) { path.unshift(navNodes[cur]); cur = cameFrom[cur]; }
+      path.unshift(start);
+      return path;
+    }
+
+    open.delete(best);
+    closed.add(best);
+
+    for (const nb of navEdges[best]) {
+      if (closed.has(nb)) continue;
+      const tentative = gScore[best] +
+        Math.hypot(navNodes[best].x - navNodes[nb].x,
+                   navNodes[best].y - navNodes[nb].y);
+      if (tentative < gScore[nb]) {
+        cameFrom[nb] = best;
+        gScore[nb] = tentative;
+        fScore[nb] = tentative + h(nb);
+        open.add(nb);
+      }
+    }
+  }
+  return [start, goal];
+}
+
+// ---------------------------------------------------------------------------
+// HAMSTER
+// ---------------------------------------------------------------------------
+const NEEDS = {
+  hunger:  { decay: 0.010, urgentAt: 60 },
+  thirst:  { decay: 0.012, urgentAt: 60 },
+  fatigue: { decay: 0.008, urgentAt: 60 },
+  zoomies: { decay: 0.014, urgentAt: 55 },
+  poop:    { decay: 0.006, urgentAt: 70 },
+};
+
+function createHamster(x, y) {
+  return {
+    x, y, dx: 0, dy: 0,
+    needs: { hunger: 0, thirst: 0, fatigue: 0, zoomies: 0, poop: 0 },
+    state: 'wander',
+    target: null,
+    path: null,
+    pathIdx: 0,
+    stateTimer: 0,
+    repathTimer: 0,
+    mesh: null,
+  };
+}
+
+const hamsters = [ createHamster(10, 10) ];
+const speedLimit = 2.5;
+
+// FIX: robust wander — always returns a reachable point, never self
+function pickWanderTarget(h) {
+  for (let tries = 0; tries < 30; tries++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 2 + Math.random() * 3;
+    const p = { x: h.x + Math.cos(a)*d, y: h.y + Math.sin(a)*d, r: 0.4, kind: 'wander' };
+    if (walkable(p) && segClear(h, p)) return p;
+  }
+  // guaranteed fallback: cage center if reachable, else a small nudge
+  const center = { x: CAGE.w/2, y: CAGE.h/2, r: 0.4, kind: 'wander' };
+  if (walkable(center) && segClear(h, center)) return center;
+  // last resort: 0.5 units in +x if clear
+  const nudge = { x: h.x + 0.5, y: h.y, r: 0.4, kind: 'wander' };
+  return walkable(nudge) ? nudge : { x: h.x + 0.5, y: h.y, r: 0.4, kind: 'wander' };
+}
+
+function requestPath(h, goal) {
+  h.path = findPath({ x: h.x, y: h.y }, { x: goal.x, y: goal.y });
+  h.pathIdx = 1;
+}
+
+function updateHamster(h, dt) {
+  for (const k in NEEDS) h.needs[k] += NEEDS[k].decay * dt;
+  h.stateTimer -= dt;
+
+  // --- decide state from needs ---
+  let top = null, topVal = 0;
+  for (const k in NEEDS) {
+    if (h.needs[k] > NEEDS[k].urgentAt && h.needs[k] > topVal) {
+      top = k; topVal = h.needs[k];
+    }
+  }
+
+  let poi = null;
+  if (top === 'thirst')  poi = POIS.water;
+  else if (top === 'hunger')  poi = POIS.food;
+  else if (top === 'zoomies') poi = POIS.wheel;
+  else if (top === 'poop')    poi = POIS.toilet;
+  else if (top === 'fatigue') poi = POIS.house;
+
+  if (poi && (h.state !== poi.kind)) {
+    h.state = poi.kind;
+    h.target = poi;
+    h.repathTimer = 0;
+  }
+
+  // --- arrival at current target ---
+  if (h.target) {
+    const d = Math.hypot(h.x - h.target.x, h.y - h.target.y);
+    if (d < h.target.r) {
+      // satisfy the need
+      if (h.state === 'water')  h.needs.thirst = 0;
+      if (h.state === 'food')   h.needs.hunger = 0;
+      if (h.state === 'wheel')  h.needs.zoomies = 0;
+      if (h.state === 'toilet') h.needs.poop = 0;
+      if (h.state === 'house')  h.needs.fatigue = 0;
+      // wander just means "got there"
+      h.target = null;
+      h.path = null;
+      h.state = 'wander';
+      // FIX: don't wait — allow immediate re-pick next frame
+      h.stateTimer = 0;
+    }
+  }
+
+  // --- idle: pick a wander target ---
+  if (!h.target && h.state === 'wander' && h.stateTimer <= 0) {
+    h.target = pickWanderTarget(h);
+    h.repathTimer = 0;
+    h.stateTimer = 3 + Math.random() * 3;
+  }
+
+  // --- (re)build path ---
+  if (h.target) {
+    h.repathTimer -= dt;
+    if (!h.path || h.repathTimer <= 0) {
+      requestPath(h, h.target);
+      h.repathTimer = 0.5;
+    }
+  }
+
+  // --- steer along path ---
+  let steerX = 0, steerY = 0;
+  if (h.path && h.pathIdx < h.path.length) {
+    const wp = h.path[h.pathIdx];
+    const dx = wp.x - h.x, dy = wp.y - h.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.4 && h.pathIdx < h.path.length - 1) {
+      h.pathIdx++;
+    } else {
+      steerX = (dx / (d || 1)) * speedLimit;
+      steerY = (dy / (d || 1)) * speedLimit;
+    }
+  }
+
+  // arrival slowdown near final waypoint
+  if (h.target && h.path && h.pathIdx === h.path.length - 1) {
+    const d = Math.hypot(h.target.x - h.x, h.target.y - h.y);
+    if (d < 1.2) { steerX *= d/1.2; steerY *= d/1.2; }
+  }
+
+  // smooth
+  h.dx += (steerX - h.dx) * 0.2;
+  h.dy += (steerY - h.dy) * 0.2;
+
+  // --- integrate with wall sliding ---
+  const nx = h.x + h.dx * dt;
+  const ny = h.y + h.dy * dt;
+  if (walkable({ x: nx, y: h.y })) h.x = nx; else h.dx *= -0.3;
+  if (walkable({ x: h.x, y: ny })) h.y = ny; else h.dy *= -0.3;
+}
+
+// ---------------------------------------------------------------------------
+// THREE (2D top-down)
+// ---------------------------------------------------------------------------
+let scene, camera, renderer, pathLine, waypointMarker;
+
+function startThree() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1a1a);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  const aspect = window.innerWidth / window.innerHeight;
+  const viewSize = 24;
+  camera = new THREE.OrthographicCamera(
+    -viewSize*aspect/2, viewSize*aspect/2,
+     viewSize/2,        -viewSize/2, 0.1, 100
+  );
+  camera.position.set(CAGE.w/2, CAGE.h/2, 10);
+  camera.lookAt(CAGE.w/2, CAGE.h/2, 0);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(CAGE.w, CAGE.h),
+    new THREE.MeshBasicMaterial({ color: 0x2a2a2a })
+  );
+  floor.position.set(CAGE.w/2, CAGE.h/2, -1);
+  scene.add(floor);
+
+  const wallMat = new THREE.MeshBasicMaterial({ color: 0x888888 });
+  for (const r of walls) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.h), wallMat);
+    m.position.set(r.x, r.y, 0);
+    scene.add(m);
+  }
+
+  const mk = (p, color) => {
+    const m = new THREE.Mesh(
+      new THREE.CircleGeometry(p.r, 16),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 })
+    );
+    m.position.set(p.x, p.y, 0.1);
+    scene.add(m);
+  };
+  mk(POIS.water, 0x3a7bd5);
+  mk(POIS.food,  0x8bc34a);
+  mk(POIS.wheel, 0xffb300);
+  mk(POIS.toilet,0xb07a4a);
+  mk(POIS.house, 0x9c6bff);
+
+  // path debug line
+  pathLine = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xff66ff })
+  );
+  scene.add(pathLine);
+
+  // current waypoint marker
+  waypointMarker = new THREE.Mesh(
+    new THREE.RingGeometry(0.25, 0.35, 16),
+    new THREE.MeshBasicMaterial({ color: 0xff66ff })
+  );
+  waypointMarker.position.z = 2;
+  scene.add(waypointMarker);
+}
+
+function syncMeshes() {
+  const h = hamsters[0];
+
+  if (!h.mesh) {
+    h.mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(AGENT_RADIUS, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffcc80 })
+    );
+    h.mesh.position.z = 1;
+    scene.add(h.mesh);
+  }
+  h.mesh.position.set(h.x, h.y, 1);
+
+  if (h.path && h.path.length > 1) {
+    const pts = h.path.map(p => new THREE.Vector3(p.x, p.y, 0.5));
+    pathLine.geometry.dispose();
+    pathLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    pathLine.visible = true;
+  } else {
+    pathLine.visible = false;
+  }
+
+  if (h.path && h.pathIdx < h.path.length) {
+    const wp = h.path[h.pathIdx];
+    waypointMarker.position.set(wp.x, wp.y, 2);
+    waypointMarker.visible = true;
+  } else {
+    waypointMarker.visible = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// LOOP
+// ---------------------------------------------------------------------------
+let last = performance.now();
+function animate() {
+  requestAnimationFrame(animate);
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  for (const h of hamsters) updateHamster(h, dt);
+  syncMeshes();
+  renderer.render(scene, camera);
+
+  const h = hamsters[0];
+  document.getElementById('hud').textContent =
+    `state: ${h.state}\n` +
+    `pos:   ${h.x.toFixed(2)}, ${h.y.toFixed(2)}\n` +
+    `vel:   ${h.dx.toFixed(2)}, ${h.dy.toFixed(2)}\n` +
+    `path:  ${h.path ? h.path.length + ' pts, idx ' + h.pathIdx : 'none'}\n` +
+    `target: ${h.target ? `(${h.target.x.toFixed(1)},${h.target.y.toFixed(1)}) ${h.target.kind||''}` : 'none'}\n` +
+    `---\n` +
+    Object.entries(h.needs).map(
+      ([k,v]) => `${k.padEnd(8)} ${v.toFixed(1)}`
+    ).join('\n');
+}
+
+window.addEventListener('resize', () => {
+  const aspect = window.innerWidth / window.innerHeight;
+  const viewSize = 24;
+  camera.left   = -viewSize*aspect/2;
+  camera.right  =  viewSize*aspect/2;
+  camera.top    =  viewSize/2;
+  camera.bottom = -viewSize/2;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+startThree();
+animate();
+</script>
+</body>
+</html>
